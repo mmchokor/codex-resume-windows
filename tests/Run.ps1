@@ -254,6 +254,7 @@ exit 23
     [IO.File]::WriteAllText((Join-Path $cliFolder 'codex.ps1'), $mockCli, $utf8)
     $gitDirectory = Split-Path -LiteralPath (Get-Command git -CommandType Application | Select-Object -First 1).Source
     $pwshDirectory = Split-Path -LiteralPath (Get-Command pwsh.exe -CommandType Application | Select-Object -First 1).Source
+    [IO.File]::WriteAllText((Join-Path $subfolder 'pwsh.exe'), 'Untrusted working-directory executable')
     foreach ($launcherFixture in @(
         @{ Name = 'codex-resume.cmd'; Edition = 'Core'; ExtraPath = ";$pwshDirectory"; Args = '-Last'; Id = $newer },
         @{ Name = 'cr.cmd'; Edition = 'Desktop'; ExtraPath = ''; Args = '-All -Last'; Id = $other },
@@ -327,6 +328,18 @@ exit 23
     $repoScope = $false
     $scopeRoot = ConvertTo-ResumePath (Get-ResumeRoot $outside ([ref]$repoScope))
     Assert-Equal (Get-ResumeScopeLabel $false $scopeRoot $repoScope) 'Current directory  /  Outside' 'Non-Git scope uses the current directory name'
+    $unicodeRoot = Join-Path $fixture ('Sample ' + [char]0x6f22)
+    $unicodeChild = Join-Path $unicodeRoot 'subfolder'
+    [void][IO.Directory]::CreateDirectory($unicodeChild)
+    & git -C $unicodeRoot init -q
+    if ($LASTEXITCODE) { throw 'Could not initialize the Unicode Git fixture.' }
+    $originalEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+        Assert-Equal (ConvertTo-ResumePath (Get-ResumeRoot $unicodeChild)) ($unicodeRoot + '\') 'Git root stays Unicode on a legacy console code page'
+    } finally {
+        [Console]::OutputEncoding = $originalEncoding
+    }
     $fullPathItem = [pscustomobject]@{ Title = 'Sample'; Directory = 'C:\src\nested\sample'; Updated = $now }
     $wide = @(Format-ResumeFrame @($fullPathItem) 1 0 1 0 100 11 $true 'All local sessions' '' @{} $now)
     Assert-Equal ($wide[4] -match [regex]::Escape($fullPathItem.Directory)) $true 'Directory column includes full paths when they fit'

@@ -18,15 +18,30 @@ function Get-ResumeRoot {
     param([string]$Directory, [ref]$IsRepository)
     $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($git) {
-        $PSNativeCommandUseErrorActionPreference = $false
+        $gitProcess = $null
         try {
-            $gitRoot = & $git -C $Directory rev-parse --show-toplevel 2>$null
-            if ($? -and $gitRoot) {
+            $start = [Diagnostics.ProcessStartInfo]::new()
+            $start.FileName = $git.Source
+            $start.WorkingDirectory = $Directory
+            $start.Arguments = 'rev-parse --show-toplevel'
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+            $gitProcess = [Diagnostics.Process]::Start($start)
+            $gitError = $gitProcess.StandardError.ReadToEndAsync()
+            $gitRoot = $gitProcess.StandardOutput.ReadToEnd().TrimEnd("`r", "`n")
+            $gitProcess.WaitForExit()
+            $null = $gitError.GetAwaiter().GetResult()
+            if ($gitProcess.ExitCode -eq 0 -and $gitRoot) {
                 if ($IsRepository) { $IsRepository.Value = $true }
                 return $gitRoot
             }
         } catch {
             Write-Verbose 'Git root lookup failed. Using the current directory.'
+        } finally {
+            if ($gitProcess) { $gitProcess.Dispose() }
         }
     }
     $Directory

@@ -1,59 +1,76 @@
-# Codex Resume for PowerShell
+# Codex Resume for Windows
 
-Browse local Codex CLI conversations across your accounts and resume a selected conversation by GUID. The utility uses whichever `codex` command PowerShell currently resolves, with your existing authentication and Codex's authorization checks.
+A lightweight PowerShell picker for finding and resuming locally stored Codex CLI conversations across your own accounts. Browse the current Git repository or all local sessions, search by title or directory, and launch the selected session by its exact GUID.
+
+This is an unofficial, independent utility. OpenAI does not affiliate with or endorse this project. Codex still enforces authentication and authorization for every resume request.
+
+```text
+Codex Resume
+All local sessions  /  sample-app
+
+Search  type to filter
+
+  Conversation                  Directory                  Updated
+> Review checkout validation    C:\Projects\sample-app     Just now
+  Update cache tests            C:\Projects\example-api    5 min ago
+  Draft setup guide             C:\Projects\sample-app     Yesterday
+
+1-3 of 3   Up/Down move   PgUp/PgDn page   Enter resume   Esc cancel
+```
+
+## Requirements
+
+- Windows with PowerShell 7 or Windows PowerShell 5.1.
+- A working Codex CLI installation accessible as `codex`.
+- Git to clone the project and enable repository-aware filtering. Without Git, filtering uses the current directory.
 
 ## Install
 
-Run the installer once from PowerShell.
-
 ```powershell
-& "$env:USERPROFILE\.codex-tools\Install.ps1"
+git clone https://github.com/mmchokor/codex-resume-windows.git
+Set-Location .\codex-resume-windows
+.\Install.ps1
 ```
 
-The installer appends the utility directory to your Windows user PATH and updates the current PowerShell process when possible. Newly opened terminals can use the same launchers from PowerShell or Command Prompt. Keep the launchers, the script, and the installer together in the installed directory.
-
-An existing `codex-resume` command blocks installation. If `cr` is already in use, use `codex-resume`. Existing command locations retain their PATH precedence. The installer needs only your Windows account's permissions.
-
-The launchers keep the working directory and use PowerShell 7 when found, with Windows PowerShell 5.1 as the fallback. The child PowerShell uses its normal execution policy and resolves Codex using the inherited environment. Invoke `CodexResume.ps1` directly if you rely on a `codex` alias or function defined in the current PowerShell session.
+The installer appends the checkout directory to your Windows user PATH when needed. It checks for existing commands, keeps their precedence, and requires no administrator privileges. Keep the checkout in place while installed. The launchers prefer PowerShell 7 and fall back to Windows PowerShell 5.1.
 
 ## Use
 
-| Command | Action |
-| --- | --- |
-| `cr` | Pick a conversation for the current Git repository. Outside Git, use the current directory. |
-| `cr -All` | Pick from all discovered local conversations, with directory paths. |
-| `cr -Last` | Resume the most recently active conversation for the current scope. |
-| `cr -All -Last` | Resume the most recently active local conversation across directories. |
-| `cr -Help` | Display usage. |
+| Shortcut | Full command | Action |
+| --- | --- | --- |
+| `cr` | `codex-resume` | Pick a conversation from the current Git repository, including its subdirectories. Outside Git, use the current directory tree. |
+| `cr -All` | `codex-resume -All` | Browse all local sessions, with directory paths when space permits. |
+| `cr -Last` | `codex-resume -Last` | Resume the newest session in the current scope. Add `-All` to use all local history. |
+| `cr -Help` | `codex-resume -Help` | Show usage. |
 
-The same options work with `codex-resume` and with the script directly, for example `& "$env:USERPROFILE\.codex-tools\CodexResume.ps1" -All`.
+Type to filter by title or path. Use **Up/Down** to move, **Page Up/Page Down** to page, **Enter** to resume, and **Esc** to cancel. The responsive picker shows relative activity and the visible result range. Set `NO_COLOR` to a nonempty value for unstyled output. Hosts without interactive console support use a numbered list with `n` and `p` for paging and an empty prompt to cancel.
 
-Type part of a title or path to search, use the arrow keys or Page Up and Page Down to move, and press Enter to resume or Escape to cancel. In hosts without interactive console support, enter a conversation number, use `n` or `p` to page, or press Enter at an empty prompt to cancel. If the current scope has no matches, the interactive command offers to show all local conversations. With `-Last`, it prints the command to view all conversations and exits.
+## Discovery and privacy
 
-The picker shows relative activity, the visible result range, and highlighted search matches. Narrow terminals give conversation titles priority. Set `NO_COLOR` to a nonempty value for an unstyled picker.
+The picker reads rollout headers and the optional session index under `CODEX_HOME` or `%USERPROFILE%\.codex`. It lists local rollout files, skips known archived or deleted sessions, and sorts by recorded activity and file modification time. It passes the selected GUID to `codex resume <GUID>`.
 
-## Discovery and limits
+The utility does not edit Codex files, access credential files, or send session metadata to a service. The picker displays local titles and paths. Treat terminal captures accordingly. Codex runs with its own authentication state and may reject a conversation under the active account or workspace.
 
-- Reads rollout metadata from `sessions` under `CODEX_HOME` or `%USERPROFILE%\.codex`. It checks the first 16 records of each rollout for metadata and streams the optional `session_index.jsonl` for names and update times. It uses file modification times when those are newer than recorded activity.
-- A rollout in `archived_sessions` or an explicit archive or deletion marker in the file metadata excludes the conversation. Index entries without matching active rollout files are skipped. Conversations and status held only in SQLite or remotely are outside the discovery scope.
-- Repository matching uses case-insensitive normalized directory paths. Conversations with no usable working directory are visible under `-All`. Moved repositories, junction targets and linked worktrees are matched by the recorded paths. If Git is unavailable, matching uses the current directory.
-- The picker reads local metadata. Starting a selected conversation is handled by `codex resume <GUID>`, which can reject the conversation under the current account or workspace.
+Remote or SQLite-only history is outside the discovery scope. Repository matching uses recorded paths, so moved repositories, junctions, and linked worktrees may appear under different paths. The utility depends on the current Codex storage formats and may need updates when those formats change.
 
-## Uninstall
+## Uninstall and troubleshoot
 
-Run the uninstaller from PowerShell.
+Run `.\Uninstall.ps1` from the checkout, then start a new terminal. Keep the ignored `.codex-resume-path` record until uninstall completes. It identifies the user PATH entry the installer added. Entries that were already present are preserved.
 
-```powershell
-& "$env:USERPROFILE\.codex-tools\Uninstall.ps1"
-```
+- **Command missing after installation.** Open a fresh terminal and run `Get-Command codex-resume -All`. You can also use `.\CodexResume.ps1` directly from the checkout.
+- **Command conflict.** Inspect `Get-Command codex-resume,cr -All`. A primary-name conflict stops installation. If only `cr` conflicts, use `codex-resume`.
+- **Codex missing or failing.** Run `Get-Command codex -All` and `codex --version`. The launchers resolve Codex in a fresh PowerShell process. Run `.\CodexResume.ps1` directly if you use a shell-local Codex function or alias.
+- **Execution policy blocks a script.** The utility respects the active Windows PowerShell policy. Use an execution method approved for your environment.
 
-The uninstaller uses the local `.codex-resume-path` record to remove the user PATH entry this installation added. It preserves preexisting entries, including equivalent spellings, and leaves current processes alone. Open a new terminal to pick up the change.
+## Tests
 
-## Test
-
-Run from the utility directory. Tests use temporary session and launcher fixtures, Git, and mocks for the user PATH and Codex.
+Run from the checkout. The suite uses synthetic sessions and mocked Codex and user PATH operations. It needs Git and both PowerShell editions to exercise launcher fallback.
 
 ```powershell
 pwsh -NoProfile -File .\tests\Run.ps1
 powershell.exe -NoProfile -File .\tests\Run.ps1
 ```
+
+## License
+
+[MIT](LICENSE).
