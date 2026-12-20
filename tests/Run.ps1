@@ -182,13 +182,27 @@ try {
     Assert-Equal $env:Path $startProcessPath 'Primary conflict keeps process PATH unchanged'
     Remove-Item -LiteralPath Function:codex-resume
 
+    $usedDrives = @((Get-PSDrive).Name) + @([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) })
+    $missingDrive = 90..68 | ForEach-Object { [string][char]$_ } |
+        Where-Object { $_ -notin $usedDrives } | Select-Object -First 1
+    if (-not $missingDrive) { throw 'No unused drive letter is available for the PATH fixture.' }
+    $missingDirectory = Join-Path $fixture 'Missing Commands'
+    $invalidEntries = "${missingDrive}:\Stale Tools;$missingDirectory;;   ;C:\Invalid<Path"
+    $machinePathBefore = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $userPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $initialUserPath = "$invalidEntries;$initialUserPath"
+    $startProcessPath = "$invalidEntries;$startProcessPath"
+    $env:Path = $startProcessPath
+
     $conflictFolder = Join-Path $fixture 'Existing Commands'
     [void][IO.Directory]::CreateDirectory($conflictFolder)
     $oldPrimary = Join-Path $conflictFolder 'codex-resume.cmd'
     [IO.File]::WriteAllText($oldPrimary, '@echo existing command')
     $pathTest.Value = "$initialUserPath;$conflictFolder"
     $conflict = try { & $install 6>$null; '' } catch { $_.Exception.Message }
-    Assert-Equal ($conflict -match 'already in use') $true 'Primary conflict in persisted PATH is detected even with a stale process PATH'
+    Assert-Equal ($conflict -match 'already in use') $true 'Invalid persisted PATH entries are skipped before finding a valid primary conflict'
+    Assert-Equal $env:Path $startProcessPath 'Conflict discovery preserves invalid entries in process PATH'
+    Assert-Equal $pathTest.Value "$initialUserPath;$conflictFolder" 'Conflict discovery preserves invalid entries in user PATH'
     Assert-Equal ([IO.File]::ReadAllText($oldPrimary)) '@echo existing command' 'Existing command stays intact'
     [IO.File]::Delete($oldPrimary)
     $pathTest.Value = $initialUserPath
@@ -214,6 +228,8 @@ try {
     $pathTest.Value += ";$unrelated"
     & $uninstall 6>$null
     Assert-Equal $pathTest.Value "$initialUserPath;$unrelated" 'Uninstall removes only the recorded entry'
+    Assert-Equal ([Environment]::GetEnvironmentVariable('Path', 'Machine')) $machinePathBefore 'Stale PATH fixture leaves the real Machine PATH unchanged'
+    Assert-Equal ([Environment]::GetEnvironmentVariable('Path', 'User')) $userPathBefore 'Stale PATH fixture leaves the real User PATH unchanged'
     Assert-Equal ([IO.File]::Exists($marker)) $false 'Uninstall clears ownership'
     & $uninstall 6>$null
     Assert-Equal $pathTest.Writes 2 'Repeated uninstall avoids a registry write'

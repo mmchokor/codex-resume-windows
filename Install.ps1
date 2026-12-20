@@ -40,7 +40,8 @@ function Find-CommandConflict {
         $directory = ConvertTo-PathEntry $entry
         if (-not $directory) { continue }
         foreach ($extension in $extensions) {
-            $candidate = Join-Path ($directory + '\') "$Name$extension"
+            # Persisted PATH can name drives PowerShell cannot resolve.
+            $candidate = "$directory\$Name$extension"
             if ($candidate -ne $launcher -and [IO.File]::Exists($candidate)) { return $candidate }
         }
     }
