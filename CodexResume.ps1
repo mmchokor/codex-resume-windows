@@ -103,6 +103,16 @@ function Get-ResumeRolloutId {
     }
 }
 
+function Test-ResumeChild {
+    param($Metadata)
+    $source = $Metadata.source
+    ($source -is [string] -and $source -match '^(?:subagent(?:_review|_compact|_memory_consolidation|_thread_spawn_[a-f0-9-]{36}_d\d+)?|internal(?:_guardian|_memory_consolidation)?)$') -or
+        ($source -is [pscustomobject] -and ($source.PSObject.Properties['subagent'] -or $source.PSObject.Properties['internal'])) -or
+        ($Metadata.thread_source -is [string] -and $Metadata.thread_source -in 'subagent', 'guardian_review', 'memory_consolidation') -or
+        ($Metadata.attached_thread -is [bool] -and $Metadata.attached_thread) -or
+        [bool](ConvertTo-ResumeId $Metadata.parent_thread_id)
+}
+
 function Get-ResumeSessions {
     param([string]$Directory)
     $archived = @{}
@@ -120,6 +130,12 @@ function Get-ResumeSessions {
             $record = Read-ResumeMetadata $file
             $meta = $record.payload
             $id = ConvertTo-ResumeId $meta.id
+            if (Test-ResumeChild $meta) {
+                # A child's session_id may identify the root. Only exclude the child's own ID.
+                if (-not $id) { $id = Get-ResumeRolloutId $file }
+                if ($id) { $archived[$id] = $true }
+                return
+            }
             if (-not $id) { $id = ConvertTo-ResumeId $meta.session_id }
             if (-not $id) { $id = Get-ResumeRolloutId $file }
             if (-not $id) { return }
@@ -527,37 +543,49 @@ if (-not $All) {
     }
 }
 
-$selectedSession = $null
-if ($Last) {
-    $selectedSession = $candidates[0]
-} else {
+if (-not $Last) {
     if (-not $root -and (Get-Location).Provider.Name -eq 'FileSystem') {
         $root = ConvertTo-ResumePath (Get-ResumeRoot (Get-Location).ProviderPath ([ref]$isRepository))
     }
     $scope = Get-ResumeScopeLabel $All $root $isRepository
     $useConsole = Test-ResumeConsole
-    if ($useConsole) {
-        try { $selectedSession = Select-ResumeConsole $candidates $All $scope }
-        catch { $useConsole = $false }
-    }
-    if (-not $useConsole) { $selectedSession = Select-ResumeNumber $candidates $All $scope }
 }
-if (-not $selectedSession) { return }
+$exitCode = 0
+while ($true) {
+    $selectedSession = $null
+    if ($Last) {
+        $selectedSession = $candidates[0]
+    } else {
+        if ($useConsole) {
+            try { $selectedSession = Select-ResumeConsole $candidates $All $scope }
+            catch { $useConsole = $false }
+        }
+        if (-not $useConsole) { $selectedSession = Select-ResumeNumber $candidates $All $scope }
+    }
+    if (-not $selectedSession) { exit $exitCode }
 
-$command = Get-Command codex -ErrorAction SilentlyContinue
-if (-not $command) { Write-ResumeFailure 'Codex is unavailable. Get-Command codex did not find a command.'; exit 1 }
-try {
-    $ErrorActionPreference = 'Stop'
-    $PSNativeCommandUseErrorActionPreference = $false
-    & $command resume $selectedSession.Id
-    if (-not $?) {
-        $exitCode = $global:LASTEXITCODE
-        if (-not $exitCode) { $exitCode = 1 }
-        Write-ResumeFailure "Codex exited with code $exitCode."
-        exit $exitCode
+    $command = Get-Command codex -ErrorAction SilentlyContinue
+    if (-not $command) { Write-ResumeFailure 'Codex is unavailable. Get-Command codex did not find a command.'; exit 1 }
+    $exitCode = 0
+    $previousErrorPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $false
+        & $command resume $selectedSession.Id
+        if (-not $?) {
+            $exitCode = $global:LASTEXITCODE
+            if (-not $exitCode) { $exitCode = 1 }
+            Write-ResumeFailure "Codex exited with code $exitCode."
+        }
+    } catch {
+        Write-ResumeFailure 'Codex could not start or complete the resume command. Check the resolved installation with codex --version.'
+        $exitCode = 1
+    } finally {
+        $ErrorActionPreference = $previousErrorPreference
     }
-} catch {
-    Write-ResumeFailure 'Codex could not start or complete the resume command. Check the resolved installation with codex --version.'
-    exit 1
+    if (-not $exitCode) { exit 0 }
+    if ($Last -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { exit $exitCode }
+    try { $retry = Read-Host 'Return to the conversation picker? [y/N]' -ErrorAction Stop }
+    catch { exit $exitCode }
+    if ($retry -notin 'y', 'yes') { exit $exitCode }
 }
-exit 0

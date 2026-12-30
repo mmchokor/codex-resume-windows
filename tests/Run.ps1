@@ -19,11 +19,11 @@ function Assert-Equal {
 }
 
 function New-Rollout {
-    param([string]$Id, [string]$Cwd, [string]$FileName, [int]$Day, [switch]$DamagedPrefix)
+    param([string]$Id, [string]$Cwd, [string]$FileName, [int]$Day, [switch]$DamagedPrefix, [hashtable]$Metadata = @{})
     $timestamp = "2025-01-{0:00}T12:00:00Z" -f $Day
     $path = Join-Path (Join-Path $env:CODEX_HOME 'sessions') $FileName
-    $json = @{ type = 'session_meta'; timestamp = $timestamp; payload = @{ id = $Id; cwd = $Cwd } } |
-        ConvertTo-Json -Compress
+    $json = @{ type = 'session_meta'; timestamp = $timestamp; payload = (@{ id = $Id; cwd = $Cwd } + $Metadata) } |
+        ConvertTo-Json -Compress -Depth 8
     if ($DamagedPrefix) { $json = "{broken`n$json" }
     [IO.File]::WriteAllText($path, $json + "`n", $utf8)
     [IO.File]::SetLastWriteTimeUtc($path, [datetime]::Parse($timestamp).ToUniversalTime())
@@ -71,9 +71,25 @@ try {
     New-Rollout $older '' 'duplicate.jsonl' 5
     New-Rollout $newer ($subfolder.ToUpperInvariant().Replace('\', '/') + '/') 'newer.jsonl' 1 -DamagedPrefix
     New-Rollout $other $similar 'other.jsonl' 12
-    New-Rollout $unscoped $outside 'unscoped.jsonl' 2
+    New-Rollout $unscoped $outside 'unscoped.jsonl' 2 -Metadata @{ forked_from_id = $older; thread_source = 'future_feature' }
     New-Rollout $archived $repository 'archived-copy.jsonl' 18
     New-Rollout $deleted $repository 'deleted.jsonl' 20
+    $child = [guid]::NewGuid().ToString()
+    New-Rollout $child $subfolder 'spawned.jsonl' 27 -Metadata @{
+        thread_source = 'subagent'; source = @{ subagent = @{ thread_spawn = @{ parent_thread_id = $newer; depth = 1 } } }
+        parent_thread_id = $newer; session_id = $newer
+    }
+    New-Rollout $child $subfolder 'spawned-incomplete-copy.jsonl' 28
+    New-Rollout ([guid]::NewGuid().ToString()) $repository 'legacy-review.jsonl' 26 -Metadata @{ source = @{ subagent = 'review' } }
+    New-Rollout ([guid]::NewGuid().ToString()) $repository 'internal.jsonl' 25 -Metadata @{ source = @{ internal = 'guardian' } }
+    New-Rollout ([guid]::NewGuid().ToString()) $repository 'attached.jsonl' 24 -Metadata @{ attached_thread = $true; forked_from_id = $older }
+    New-Rollout '' $repository 'child-missing-id.jsonl' 29 -Metadata @{ thread_source = 'subagent'; session_id = $newer }
+    $parentOnly = [guid]::NewGuid().ToString()
+    New-Rollout '' $repository "rollout-2025-01-30T12-00-00-$parentOnly.jsonl" 30 -Metadata @{
+        parent_thread_id = $newer; session_id = $newer
+    }
+    New-Rollout $parentOnly $repository 'parent-only-incomplete-copy.jsonl' 30
+    New-Rollout ([guid]::NewGuid().ToString()) $repository 'legacy-string-source.jsonl' 30 -Metadata @{ source = 'subagent_review' }
     [IO.File]::WriteAllText((Join-Path $archive "rollout-2025-01-18T12-00-00-$archived.jsonl"), '')
     [IO.File]::WriteAllText((Join-Path $rollouts 'bad.jsonl'), '{bad')
     $index = Join-Path $env:CODEX_HOME 'session_index.jsonl'
@@ -94,7 +110,7 @@ try {
     Assert-Equal (& $utility -Last) "resume $newer" 'Git root and normalized subdirectory matching'
     Assert-Equal (& $utility -All -Last) "resume $other" 'All directories and similar path prefixes'
     Set-Location -LiteralPath $outside
-    Assert-Equal (& $utility -Last) "resume $unscoped" 'Non-Git directory fallback'
+    Assert-Equal (& $utility -Last) "resume $unscoped" 'Non-Git directory fallback keeps a standalone untitled fork'
     $noMatches = Join-Path $fixture 'No matches'
     [void][IO.Directory]::CreateDirectory($noMatches)
     Set-Location -LiteralPath $noMatches
@@ -140,6 +156,7 @@ try {
     [IO.File]::WriteAllText($mockCodex, "@echo off`r`nexit /b 23`r`n")
     Set-Alias -Name codex -Value $mockCodex
     Assert-Equal (((& $utility -Last 3>&1) -join '') -match 'code 23') $true 'Nonzero native exit status'
+    Assert-Equal $LASTEXITCODE 23 'Last returns the original native exit code'
     Remove-Item -LiteralPath Alias:codex
 
     $kit = Join-Path $fixture 'Utility with spaces'

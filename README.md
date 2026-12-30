@@ -47,7 +47,9 @@ Type to filter by title or path. Use **Up/Down** to move, **Page Up/Page Down** 
 
 ## Discovery and privacy
 
-The picker reads rollout headers and the optional session index under `CODEX_HOME` or `%USERPROFILE%\.codex`. It lists local rollout files, skips known archived or deleted sessions, and sorts by recorded activity and file modification time. It passes the selected GUID to `codex resume <GUID>`.
+The picker reads rollout headers and the optional session index under `CODEX_HOME` or `%USERPROFILE%\.codex`. It skips known archived or deleted sessions, spawned subagents, and internal or attached threads identified by rollout metadata. Untitled standalone sessions remain visible. It sorts by recorded activity and file modification time and passes the selected GUID to `codex resume <GUID>`.
+
+If Codex returns an error in an interactive terminal, you can choose to reopen the picker. The utility only resumes a conversation you select. `-Last` and redirected invocations return the failure status directly.
 
 The utility does not edit Codex files, access credential files, or send session metadata to a service. The picker displays local titles and paths. Treat terminal captures accordingly. Codex runs with its own authentication state and may reject a conversation under the active account or workspace.
 
